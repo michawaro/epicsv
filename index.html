@@ -12338,6 +12338,7 @@
           on: headers.map((_, i) => !isEmptyColumn(rows.map((r) => r[i]))),
           custom: {},
           hidden: {},
+          keepRows: {},
           marks: {},
           notes: {},
           hl: {},
@@ -15725,6 +15726,7 @@
         );
         list.custom = copyBag(raw.custom);
         list.hidden = copyBag(raw.hidden);
+        list.keepRows = copyBag(raw.keepRows);
         list.marks = hydrateMarks(raw.marks);
         list.notes = copyBag(raw.notes);
         list.hl = copyHl(raw.hl);
@@ -15928,6 +15930,7 @@
             list.rows.splice(ri, 1);
           });
         remapBagAfterRowDeletes(list.hidden, removed);
+        remapBagAfterRowDeletes(list.keepRows, removed);
         remapBagAfterRowDeletes(list.notes, removed);
         remapBagAfterRowDeletes(list.marks, removed);
         remapBagAfterRowDeletes(list.rowH, removed);
@@ -15974,6 +15977,7 @@
           });
         };
         shiftIndexBag(list.hidden);
+        shiftIndexBag(list.keepRows);
         shiftIndexBag(list.notes);
         shiftIndexBag(list.marks);
         shiftIndexBag(list.rowH);
@@ -16389,7 +16393,13 @@
           splitNeighborWidthForPartialInsert(list, at, side, count);
           if (isTpForm(list)) absorbTpPartialColGap(list, box, at, side, count);
         }
-        if (kind === "row") list.keepEmptyRows = true;
+        if (kind === "row") {
+          // La nouvelle ligne doit rester visible même vide, mais sans
+          // révéler d'autres lignes vides déjà masquées ailleurs dans la
+          // liste (keepEmptyRows est global, donc trop large ici).
+          if (!list.keepRows) list.keepRows = {};
+          for (let i = 0; i < count; i++) list.keepRows[at + i] = true;
+        }
         if (kind === "col" && isFullAxisSelection(list, box, "col")) {
           if (isTpForm(list)) ensureTpHeadingMerges(list);
           else if (isProgList(list)) ensureProgHeadingMerges(list);
@@ -17042,7 +17052,7 @@
         const out = [];
         list.rows.forEach((row, ri) => {
           if (list.hidden[ri]) return;
-          if (!list.keepEmptyRows) {
+          if (!list.keepEmptyRows && !(list.keepRows && list.keepRows[ri])) {
             const dataCols = cols.filter((i) => !list.custom[i]);
             if (dataCols.length && dataCols.every((i) => !row[i])) return;
           }
@@ -23082,9 +23092,14 @@
             first.focus();
           }
         };
+        const onBackClick = (e) => {
+          if (e.target === back) onCancel();
+        };
         document.addEventListener("keydown", onKey, true);
+        back.addEventListener("click", onBackClick);
         return () => {
           document.removeEventListener("keydown", onKey, true);
+          back.removeEventListener("click", onBackClick);
           if (
             prev &&
             typeof prev.focus === "function" &&
@@ -23225,6 +23240,7 @@
           on: l.on,
           custom: l.custom,
           hidden: l.hidden,
+          keepRows: l.keepRows || {},
           marks: l.marks,
           notes: l.notes || {},
           hl: l.hl || {},
