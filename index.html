@@ -1595,6 +1595,29 @@
         font-size: 12px;
         color: var(--cream-dim);
       }
+      .eraser-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 8px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(14, 143, 140, 0.28);
+        background: #f3fbfa;
+        color: var(--teal-deep);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .eraser-btn:hover {
+        background: #e9f8f6;
+      }
+      .eraser-btn.is-on {
+        background: var(--teal-deep);
+        color: #fff;
+        border-color: var(--teal-deep);
+      }
       .notes-line {
         display: flex;
         align-items: center;
@@ -2069,7 +2092,7 @@
         gap: 4px;
         width: max-content;
         min-width: min(232px, calc(100vw - 24px));
-        max-width: min(340px, calc(100vw - 24px));
+        max-width: min(440px, calc(100vw - 24px));
         padding: 6px;
         border-radius: 14px;
         background: rgba(255, 255, 255, 0.97);
@@ -7664,6 +7687,15 @@
                   <input type="checkbox" id="optBadges" />
                   Pastilles
                 </label>
+                <button
+                  type="button"
+                  id="eraseToolBtn"
+                  class="eraser-btn"
+                  aria-pressed="false"
+                  title="Gomme : cliquez une case pour effacer tout son contenu (texte, fluo, pastille)"
+                >
+                  Gomme
+                </button>
                 <div class="info-sub" id="badgeWrap" hidden>
                   <p class="hint-note" style="margin: 0 0 8px">
                     PAP et PAI sont proposés. Cliquez une pastille, puis une
@@ -8265,6 +8297,36 @@
               id="selPaste"
               title="Coller (Ctrl+V)"
               aria-label="Coller"
+            >
+              Coller
+            </button>
+          </div>
+        </div>
+        <div
+          class="sel-group sel-group-clip"
+          role="group"
+          aria-label="Style de cellule"
+        >
+          <span class="sel-group-lab">Style</span>
+          <div
+            class="sel-dim sel-clip-btns"
+            role="group"
+            aria-label="Copier ou coller le style de la cellule"
+          >
+            <button
+              type="button"
+              id="selCopyStyle"
+              title="Copier le style de la cellule (couleurs, alignement, surlignage)"
+              aria-label="Copier le style de la cellule"
+            >
+              Copier
+            </button>
+            <button
+              type="button"
+              id="selPasteStyle"
+              title="Appliquer le style copié à la sélection, sans toucher au contenu"
+              aria-label="Coller le style"
+              disabled
             >
               Coller
             </button>
@@ -9464,6 +9526,7 @@
         rowY: null,
         activeStamp: null,
         activeFluo: null,
+        activeErase: false,
         badges: [
           { id: "pap", label: "PAP", color: "#e67e22", shape: "rond" },
           { id: "pai", label: "PAI", color: "#2980b9", shape: "rond" },
@@ -9509,6 +9572,7 @@
       let zoneDim = "w";
       let zoneSuppressClick = false;
       let cellClip = null;
+      let styleClip = null;
       const ZONE_CLIP_MIME = "application/x-epicsv-zone";
       const ZONE_SCROLL_EDGE = 52;
       const ZONE_SCROLL_MAX = 9;
@@ -10502,6 +10566,13 @@
       };
       const PROG_BANNER_META_CS = 2;
       const PROG_BANNER_TITLE_CI = PROG_BANNER_META_CS;
+      const PROG_COL_ROLES_DEFAULT = {
+        0: "periode",
+        3: "theme",
+        4: "competences",
+        5: "support",
+        6: "activite",
+      };
       const PROG_COMPETENCES = [
         "Apprendre",
         "S'informer",
@@ -11764,6 +11835,7 @@
             rowY: state.rowY,
             activeStamp: state.activeStamp,
             activeFluo: state.activeFluo,
+            activeErase: state.activeErase,
             badges: state.badges,
             badgeShape: state.badgeShape,
             sharedCols: state.sharedCols,
@@ -11909,6 +11981,7 @@
         state.rowY = s.rowY > 0 ? Number(s.rowY) : null;
         state.activeStamp = s.activeStamp;
         state.activeFluo = s.activeFluo || null;
+        state.activeErase = Boolean(s.activeErase);
         state.badges = s.badges || [];
         state.badgeShape = normalizeBadgeShape(s.badgeShape);
         state.sharedCols = Array.isArray(s.sharedCols) ? s.sharedCols : [];
@@ -12129,8 +12202,11 @@
         if (ri < 0 || ci < 0) return false;
         if (isProgList(list)) {
           if (ri < 2) return false;
+          const isCustomCol = Boolean(list.custom && list.custom[ci]);
           const h = foldHeader(
-            (list.headers && list.headers[ci]) || PROG_HEADERS[ci] || "",
+            (list.headers && list.headers[ci]) ||
+              (!isCustomCol && PROG_HEADERS[ci]) ||
+              "",
           );
           return h === "dates" || h === "date" || /^date/.test(h);
         }
@@ -12734,6 +12810,22 @@
         else delete list.alignV[k];
       }
 
+      function writeHeaderLooksStyleOnly(list, ci, looks) {
+        if (!list || looks == null) return;
+        ensureAlign(list);
+        if (!list.hl) list.hl = {};
+        if (!list.hlText) list.hlText = {};
+        const k = fluoKey("h", ci);
+        if (looks.hl) list.hl[k] = looks.hl;
+        else delete list.hl[k];
+        if (looks.hlText) list.hlText[k] = looks.hlText;
+        else delete list.hlText[k];
+        if (looks.alignH) list.alignH[k] = looks.alignH;
+        else delete list.alignH[k];
+        if (looks.alignV) list.alignV[k] = looks.alignV;
+        else delete list.alignV[k];
+      }
+
       function writeCellLooks(list, ri, ci, looks, fillEmptyText) {
         if (!list || !list.rows || !list.rows[ri] || looks == null) return;
         ensureAlign(list);
@@ -13132,10 +13224,22 @@
 
       function shiftMergesAfterRowInsert(list, at) {
         if (!list || !Array.isArray(list.merges)) return;
+        const next = [];
         list.merges.forEach((m) => {
-          if (m.r >= at) m.r += 1;
-          else if (m.r + m.rs > at) m.rs += 1;
+          if (m.r >= at) {
+            next.push({ r: m.r + 1, c: m.c, rs: m.rs, cs: m.cs });
+          } else if (m.r + m.rs > at) {
+            // La ligne insérée à l'intérieur d'une fusion existante ne doit
+            // jamais être avalée par celle-ci : on scinde la fusion en deux
+            // au lieu de l'agrandir, pour que la ligne insérée reste une
+            // ligne simple (1 case de hauteur) visible sur toute sa largeur.
+            next.push({ r: m.r, c: m.c, rs: at - m.r, cs: m.cs });
+            next.push({ r: at + 1, c: m.c, rs: m.r + m.rs - at, cs: m.cs });
+          } else {
+            next.push(m);
+          }
         });
+        list.merges = normalizeMerges(next);
       }
 
       function shiftMergesAfterColInsert(list, at) {
@@ -14347,6 +14451,13 @@
         if (!isTpForm(list) || !list.rows) return;
         const bodyStart = 3;
         const totalCs = tpFormTotalColSpan(list);
+        const metaC = tpFormMetaCol(list);
+        const bands = tpFormBands(list);
+        const isProfOrOrderRow = (r) =>
+          (bands.prof >= 0 &&
+            r >= bands.prof &&
+            (bands.order < 0 || r < bands.order)) ||
+          (bands.order >= 0 && r >= bands.order);
         list.merges = (list.merges || []).filter((m) => {
           const r = Number(m && m.r);
           const c = Number(m && m.c);
@@ -14355,12 +14466,19 @@
           if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || c < 0)
             return false;
           // Garder les fusions horizontales du corps (absorption après insert
-          // local sous Total) ; interdire seulement les fusions verticales
-          // dans la zone Total / Dates / Nb groupes / Salles.
-          if (r >= bodyStart && c >= 2 && rs > 1) return false;
+          // local sous Total) ; interdire les fusions verticales dans la zone
+          // Total / Dates / Nb groupes / Salles, sauf dans "Pour l'enseignant"
+          // et "Matériel à commander" où ces colonnes sont inutilisées et
+          // doivent rester masquées (une seule case) après un insert partiel.
+          if (
+            r >= bodyStart &&
+            c >= metaC &&
+            rs > 1 &&
+            !isProfOrOrderRow(r)
+          )
+            return false;
           return rs > 1 || cs > 1;
         });
-        const metaC = tpFormMetaCol(list);
         list.merges.forEach((m) => {
           if (m.r < bodyStart && m.c === metaC && m.cs !== totalCs)
             m.cs = totalCs;
@@ -15008,6 +15126,7 @@
 
       function applyProgSheetFrame(list, opts) {
         list.headers = progDefaultHeaders();
+        list.progRoles = Object.assign({}, PROG_COL_ROLES_DEFAULT);
         list.order = list.headers.map((_, i) => i);
         list.on = list.headers.map(() => true);
         list.custom = {};
@@ -15041,7 +15160,7 @@
         if (
           !isProgList(list) ||
           !list.headers ||
-          list.headers.length !== PROG_HEADERS.length
+          list.headers.length < PROG_HEADERS.length
         )
           return false;
         return (list.rows || []).length >= 3;
@@ -15134,16 +15253,16 @@
         return convertToProg(makeBlankList("Progression"));
       }
 
+      function progColRoles(list) {
+        return list.progRoles || PROG_COL_ROLES_DEFAULT;
+      }
+
       function progLabelKind(list, ri, ci) {
         if (!isProgList(list)) return "";
         if (ri === 0 && ci === 0) return "banner";
         if (ri === 0 && ci === PROG_BANNER_TITLE_CI) return "titre";
         if (ri === 1) return "colnames";
-        if (ri >= 2 && ci === 0) return "periode";
-        if (ri >= 2 && ci === 3) return "theme";
-        if (ri >= 2 && ci === 4) return "competences";
-        if (ri >= 2 && ci === 5) return "support";
-        if (ri >= 2 && ci === 6) return "activite";
+        if (ri >= 2) return progColRoles(list)[ci] || "";
         return "";
       }
 
@@ -15191,9 +15310,10 @@
           );
         }
         if (kind === "colnames") {
+          const isCustomCol = Boolean(list.custom && list.custom[ci]);
           const lab =
             (list.headers && list.headers[ci]) ||
-            PROG_HEADERS[ci] ||
+            (!isCustomCol && PROG_HEADERS[ci]) ||
             text ||
             "";
           return (
@@ -15652,6 +15772,8 @@
           list.tp = hydrateTp(raw.tp);
           list.blank = false;
           ensureProgTable(list, { fill: !headers.length || !rows.length });
+          if (raw.progRoles && Object.keys(raw.progRoles).length)
+            list.progRoles = copyBag(raw.progRoles);
           if (savedMerges.length && progLayoutOk(list))
             list.merges = savedMerges;
           ensureProgHeadingMerges(list);
@@ -15746,6 +15868,16 @@
           if (v) nextWidths[i > index ? i - 1 : i] = v;
         });
         list.widths = nextWidths;
+        if (isProgList(list)) {
+          const prevRoles = progColRoles(list);
+          const nextRoles = {};
+          Object.keys(prevRoles).forEach((k) => {
+            const n = Number(k);
+            if (!Number.isInteger(n) || n === index || !prevRoles[k]) return;
+            nextRoles[n > index ? n - 1 : n] = prevRoles[k];
+          });
+          list.progRoles = nextRoles;
+        }
         remapHlCols(list.hl, index);
         remapHlCols(list.hlText, index);
         remapHlCols(list.alignH, index);
@@ -15885,6 +16017,16 @@
           nextW[n >= i ? n + 1 : n] = v;
         });
         list.widths = nextW;
+        if (isProgList(list)) {
+          const prevRoles = progColRoles(list);
+          const nextRoles = {};
+          Object.keys(prevRoles).forEach((k) => {
+            const n = Number(k);
+            if (!Number.isInteger(n) || !prevRoles[k]) return;
+            nextRoles[n >= i ? n + 1 : n] = prevRoles[k];
+          });
+          list.progRoles = nextRoles;
+        }
         shiftHlAfterColInsert(list.hl, i);
         shiftHlAfterColInsert(list.hlText, i);
         shiftHlAfterColInsert(list.alignH, i);
@@ -15920,10 +16062,32 @@
         return zoneInsertAnchor(list);
       }
 
+      function rowRangeExplainedByMerge(list, box) {
+        return ((list && list.merges) || []).some((m) => {
+          const rs = Math.max(1, Number(m.rs) || 1);
+          const cs = Math.max(1, Number(m.cs) || 1);
+          const mc0 = m.c;
+          const mc1 = m.c + cs - 1;
+          // La fusion doit toucher au moins une colonne de la sélection...
+          if (mc1 < box.c0 || mc0 > box.c1) return false;
+          // ...et couvrir à elle seule toute la plage de lignes sélectionnée.
+          return m.r <= box.r0 && m.r + rs - 1 >= box.r1;
+        });
+      }
+
       function zoneInsertCount(list, box, kind) {
         if (!box || box.headerOnly) return 1;
         if (isFullAxisSelection(list, box, kind)) return 1;
-        if (kind === "row") return box.r1 - box.r0 + 1;
+        if (kind === "row") {
+          const span = box.r1 - box.r0 + 1;
+          // Cliquer une ligne qui touche une cellule fusionnée sur plusieurs
+          // lignes (libellé de séquence, poignée de ligne recouvrant une
+          // colonne fusionnée...) étend la sélection à toute la fusion sans
+          // que l'utilisateur ait choisi d'en insérer autant : une seule
+          // ligne a été visée, donc une seule ligne doit être insérée.
+          if (span > 1 && rowRangeExplainedByMerge(list, box)) return 1;
+          return span;
+        }
         return box.c1 - box.c0 + 1;
       }
 
@@ -15961,9 +16125,26 @@
 
       function zoneInsertGrowTargets(list, box, kind, side) {
         if (!list || !box || !Array.isArray(list.merges)) return [];
-        // Insertion partielle : ne pas étendre les fusions hors zone (shiftMerges suffit).
-        if (!isFullAxisSelection(list, box, kind)) return [];
-        return [];
+        if (isFullAxisSelection(list, box, kind)) return [];
+        // Insertion partielle de colonne : les fusions d'une autre section
+        // (ex. "Pour l'enseignant") qui touchent tout juste la limite
+        // d'insertion doivent absorber la nouvelle colonne au lieu de
+        // laisser apparaître une case vide séparée à cet endroit.
+        if (kind !== "col") return [];
+        const at = side === "before" ? box.c0 : box.c1 + 1;
+        return list.merges.filter((m) => {
+          const cs = Math.max(1, Number(m.cs) || 1);
+          const rs = Math.max(1, Number(m.rs) || 1);
+          // Un seul côté doit absorber le nouvel espace : celui d'où vient
+          // l'insertion (la fusion qui se trouve juste après la sélection
+          // quand on insère "après", ou juste avant quand on insère "avant").
+          const touchesBoundary = side === "before" ? m.c + cs === at : m.c === at;
+          if (!touchesBoundary) return false;
+          const mR0 = m.r;
+          const mR1 = m.r + rs - 1;
+          const overlapsSelection = mR0 <= box.r1 && mR1 >= box.r0;
+          return !overlapsSelection;
+        });
       }
 
       function findMergeAfterInsert(list, before, at, kind) {
@@ -16020,7 +16201,83 @@
         else if (side === "before" && before.c === at) {
           m.c -= n;
           m.cs += n;
+        } else if (side === "after" && before.c === at) {
+          m.c -= n;
+          m.cs += n;
+        } else if (side === "before" && before.c + before.cs === at) {
+          m.cs += n;
         }
+      }
+
+      function splitNeighborWidthForPartialInsert(list, at, side, count) {
+        const n = Math.max(1, Number(count) || 1);
+        const neighborCi = side === "before" ? at + n : at - 1;
+        if (neighborCi < 0) return;
+        if (!list.widths) list.widths = {};
+        const neighborW = Number(list.widths[neighborCi]);
+        if (!(neighborW > 0)) return;
+        const half = neighborW / 2;
+        list.widths[neighborCi] = half;
+        const each = half / n;
+        for (let i = 0; i < n; i++) list.widths[at + i] = each;
+      }
+
+      function absorbTpPartialColGap(list, box, at, side, count) {
+        if (!isTpForm(list) || !Array.isArray(list.rows)) return;
+        const n = Math.max(1, Number(count) || 1);
+        const nR = list.rows.length;
+        const bands = tpFormBands(list);
+        // La première ligne de chaque section ("sec-prof"/"sec-order") répète
+        // les intitulés Dates/Nb groupes/Salles : elle doit rester une fusion
+        // à part (une seule ligne), sinon elle s'étire visuellement sur toute
+        // la hauteur de la section.
+        const addSplitSegment = (segments, start, end) => {
+          if (end < start) return;
+          segments.push([start, start]);
+          if (end > start) segments.push([start + 1, end]);
+        };
+        const segments = [];
+        if (bands.share >= 0) {
+          const end =
+            bands.prof >= 0 ? bands.prof : bands.order >= 0 ? bands.order : nR;
+          segments.push([bands.share, end - 1]);
+        }
+        if (bands.prof >= 0) {
+          const end = bands.order >= 0 ? bands.order : nR;
+          addSplitSegment(segments, bands.prof, end - 1);
+        }
+        if (bands.order >= 0) addSplitSegment(segments, bands.order, nR - 1);
+        // Nouvelles colonnes : [at, at+n-1]. Voisine : juste avant (insertion
+        // "après") ou juste après (insertion "avant") ce bloc.
+        const loCol = side === "before" ? at : at - 1;
+        const cs = n + 1;
+        if (loCol < 0) return;
+        segments.forEach(([r0, r1]) => {
+          if (r1 < r0) return;
+          // Ne pas toucher les lignes qui font partie de la sélection : elles
+          // doivent recevoir une vraie nouvelle case.
+          if (r0 <= box.r1 && r1 >= box.r0) return;
+          const alreadyCovered = (list.merges || []).some((m) => {
+            const mcs = Math.max(1, Number(m.cs) || 1);
+            const mrs = Math.max(1, Number(m.rs) || 1);
+            return (
+              m.r <= r0 &&
+              m.r + mrs - 1 >= r1 &&
+              m.c <= at &&
+              m.c + mcs - 1 >= at + n - 1 &&
+              mcs >= 2
+            );
+          });
+          if (alreadyCovered) return;
+          list.merges = (list.merges || []).filter((m) => {
+            const mcs = Math.max(1, Number(m.cs) || 1);
+            const mrs = Math.max(1, Number(m.rs) || 1);
+            const rowsOverlap = m.r <= r1 && m.r + mrs - 1 >= r0;
+            const colsOverlap = m.c <= loCol + cs - 1 && m.c + mcs - 1 >= loCol;
+            return !(rowsOverlap && colsOverlap);
+          });
+          list.merges.push({ r: r0, c: loCol, rs: r1 - r0 + 1, cs: cs });
+        });
       }
 
       function renumberProgSeances(list) {
@@ -16040,15 +16297,14 @@
         const box = zoneInsertAnchor(list);
         const rowOk = Boolean(box) && (list.rows || []).length < EMPTY_ROWS_MAX;
         const partialCol =
-          Boolean(box) &&
-          !isFullAxisSelection(list, box, "col") &&
-          !isProgList(list);
+          Boolean(box) && !isFullAxisSelection(list, box, "col");
         const colOk =
           Boolean(box) &&
           (!sheetHasFixedCols(list) || partialCol) &&
           (list.headers || []).length < EMPTY_COLS_MAX;
         const ids = {
           selCopy: rowOk,
+          selCopyStyle: rowOk,
           selInsertRowAbove: rowOk,
           selInsertRowBelow: rowOk,
           selInsertColLeft: colOk,
@@ -16056,6 +16312,8 @@
         };
         const pasteEl = $("selPaste");
         if (pasteEl) pasteEl.disabled = !rowOk;
+        const pasteStyleEl = $("selPasteStyle");
+        if (pasteStyleEl) pasteStyleEl.disabled = !rowOk || !styleClip;
         Object.keys(ids).forEach((id) => {
           const el = $(id);
           if (el) el.disabled = !ids[id];
@@ -16072,7 +16330,7 @@
         if (
           kind === "col" &&
           sheetHasFixedCols(list) &&
-          (isProgList(list) || isFullAxisSelection(list, box, "col"))
+          isFullAxisSelection(list, box, "col")
         ) {
           announce("Les colonnes de cette fiche sont fixes.");
           return false;
@@ -16123,6 +16381,14 @@
         growBefore.forEach((g) =>
           growMergeAfterInsertN(list, g, at, kind, side, count),
         );
+        if (kind === "col" && !isFullAxisSelection(list, box, "col")) {
+          // Insertion partielle : la nouvelle colonne ne doit ajouter aucune
+          // largeur supplémentaire au tableau. On la découpe dans la largeur
+          // de la colonne voisine (fusionnée ailleurs), pour que les lignes
+          // hors sélection gardent exactement la même largeur qu'avant.
+          splitNeighborWidthForPartialInsert(list, at, side, count);
+          if (isTpForm(list)) absorbTpPartialColGap(list, box, at, side, count);
+        }
         if (kind === "row") list.keepEmptyRows = true;
         if (kind === "col" && isFullAxisSelection(list, box, "col")) {
           if (isTpForm(list)) ensureTpHeadingMerges(list);
@@ -17099,7 +17365,7 @@
       }
 
       function canWriteCells() {
-        return !state.activeStamp && !state.activeFluo;
+        return !state.activeStamp && !state.activeFluo && !state.activeErase;
       }
 
       function rowHandleHtml(list, ri) {
@@ -17355,7 +17621,9 @@
         vis.forEach((ri, visIdx) => {
           const row = list.rows[ri];
           const stampCls =
-            state.activeStamp || state.activeFluo ? " is-stamping" : "";
+            state.activeStamp || state.activeFluo || state.activeErase
+              ? " is-stamping"
+              : "";
           const fluoCls = state.activeFluo ? " is-fluoing" : "";
           const rowY =
             list.rowH && Number(list.rowH[ri]) > 0 ? Number(list.rowH[ri]) : 0;
@@ -21036,9 +21304,13 @@
           el.querySelector("span").textContent = b.label;
           el.addEventListener("click", () => {
             state.activeStamp = state.activeStamp === b.id ? null : b.id;
-            if (state.activeStamp) state.activeFluo = null;
+            if (state.activeStamp) {
+              state.activeFluo = null;
+              state.activeErase = false;
+            }
             renderBadgeTypes();
             renderFluos();
+            syncEraseBtn();
             renderPreview();
           });
           const x = document.createElement("button");
@@ -21072,6 +21344,26 @@
           btn.classList.toggle("is-on", on);
           btn.setAttribute("aria-pressed", on ? "true" : "false");
         });
+      }
+
+      function syncEraseBtn() {
+        const btn = $("eraseToolBtn");
+        if (!btn) return;
+        btn.classList.toggle("is-on", Boolean(state.activeErase));
+        btn.setAttribute("aria-pressed", state.activeErase ? "true" : "false");
+      }
+
+      function eraseCellAll(list, ri, ci) {
+        if (!list) return;
+        eachMergeCell(list, ri, ci, (r, c) => {
+          const k = fluoKey(r, c);
+          if (list.hl) delete list.hl[k];
+          if (list.hlText) delete list.hlText[k];
+          if (list.alignH) delete list.alignH[k];
+          if (list.alignV) delete list.alignV[k];
+          if (list.rows && list.rows[r]) list.rows[r][c] = "";
+        });
+        if (list.marks) delete list.marks[ri];
       }
 
       function ensureTpPages() {
@@ -21584,6 +21876,7 @@
         applyThNow(state.thPt);
         renderBadgeTypes();
         renderFluos();
+        syncEraseBtn();
       }
 
       function renderPanel() {
@@ -22242,6 +22535,53 @@
         return true;
       }
 
+      function copyZoneStyle() {
+        const list = zoneList();
+        const box = zoneCellRect(list);
+        if (!list || !box) return false;
+        const headerOnly = Boolean(box.headerOnly || box.r0 < 0);
+        const looks = headerOnly
+          ? readHeaderLooks(list, box.c0)
+          : readCellLooks(list, box.r0, box.c0);
+        styleClip = {
+          hl: looks.hl,
+          hlText: looks.hlText,
+          alignH: looks.alignH,
+          alignV: looks.alignV,
+        };
+        announce("Style de cellule copié.", {
+          toast: true,
+          kind: "clip",
+          flash: "selCopyStyle",
+        });
+        return true;
+      }
+
+      function pasteZoneStyle() {
+        const list = zoneList();
+        const box = zoneCellRect(list);
+        if (!list || !box || !styleClip) return false;
+        pushHist();
+        const headerOnly = Boolean(box.headerOnly || box.r0 < 0);
+        if (headerOnly) {
+          for (let c = box.c0; c <= box.c1; c++)
+            writeHeaderLooksStyleOnly(list, c, styleClip);
+        } else {
+          for (let r = box.r0; r <= box.r1; r++) {
+            if (!list.rows[r]) continue;
+            for (let c = box.c0; c <= box.c1; c++)
+              writeCellLooks(list, r, c, styleClip, false);
+          }
+        }
+        renderPreview();
+        announce("Style appliqué à la sélection.", {
+          toast: true,
+          kind: "clip",
+          flash: "selPasteStyle",
+        });
+        return true;
+      }
+
       function pasteHeaderRowAt(list, c0, row) {
         if (!list || !row || !row.length) return false;
         const nC = (list.headers || []).length;
@@ -22894,6 +23234,7 @@
           colAlignH: l.colAlignH || {},
           colAlignV: l.colAlignV || {},
           widths: l.widths || {},
+          progRoles: l.mode === "prog" ? progColRoles(l) : undefined,
           rowH: l.rowH || {},
           merges: normalizeMerges(l.merges),
           tableW: Number(l.tableW) > 0 ? Number(l.tableW) : 100,
@@ -23585,6 +23926,16 @@
           hideSelMenu();
           void pasteZoneCells({ announce: true });
         });
+      if ($("selCopyStyle"))
+        $("selCopyStyle").addEventListener("click", () => {
+          hideSelMenu();
+          copyZoneStyle();
+        });
+      if ($("selPasteStyle"))
+        $("selPasteStyle").addEventListener("click", () => {
+          hideSelMenu();
+          pasteZoneStyle();
+        });
       [
         ["selInsertRowAbove", "row", "before"],
         ["selInsertRowBelow", "row", "after"],
@@ -23800,6 +24151,18 @@
         else state.activeStamp = null;
         renderAll();
       });
+      if ($("eraseToolBtn"))
+        $("eraseToolBtn").addEventListener("click", () => {
+          state.activeErase = !state.activeErase;
+          if (state.activeErase) {
+            state.activeFluo = null;
+            state.activeStamp = null;
+          }
+          renderFluos();
+          renderBadgeTypes();
+          syncEraseBtn();
+          renderPreview();
+        });
       document.querySelectorAll(".fluo-row").forEach((row) => {
         row.addEventListener("click", (e) => {
           const btn = e.target.closest("[data-fluo]");
@@ -23807,9 +24170,13 @@
           const id = btn.getAttribute("data-fluo");
           if (!FLUOS.some((f) => f.id === id)) return;
           state.activeFluo = state.activeFluo === id ? null : id;
-          if (state.activeFluo) state.activeStamp = null;
+          if (state.activeFluo) {
+            state.activeStamp = null;
+            state.activeErase = false;
+          }
           renderFluos();
           renderBadgeTypes();
+          syncEraseBtn();
           renderPreview();
         });
       });
@@ -23844,7 +24211,9 @@
         $("badgeName").value = "";
         state.activeStamp = id;
         state.activeFluo = null;
+        state.activeErase = false;
         renderAll();
+        syncEraseBtn();
       });
       $("badgeName").addEventListener("keydown", (e) => {
         if (e.key === "Enter") $("addBadgeBtn").click();
@@ -24512,7 +24881,7 @@
         };
         const canStart = (e) => {
           if (skip(e)) return false;
-          if (state.activeFluo || state.activeStamp) return false;
+          if (state.activeFluo || state.activeStamp || state.activeErase) return false;
           if (e.button != null && e.button !== 0) return false;
           if (editing(e.target)) return false;
           if (!e.target.closest(".sheet")) return false;
@@ -24770,7 +25139,7 @@
         sheets.addEventListener(
           "contextmenu",
           (e) => {
-            if (state.activeFluo || state.activeStamp) return;
+            if (state.activeFluo || state.activeStamp || state.activeErase) return;
             const el =
               e.target && e.target.nodeType === 1
                 ? e.target
@@ -24798,7 +25167,7 @@
           "pointerdown",
           (e) => {
             if (e.button != null && e.button !== 0) return;
-            if (state.activeFluo || state.activeStamp) return;
+            if (state.activeFluo || state.activeStamp || state.activeErase) return;
             const handle = e.target.closest(".row-handle");
             const num = e.target.closest("td.col-num");
             const th =
@@ -24902,7 +25271,7 @@
           "pointerdown",
           (e) => {
             if (e.button != null && e.button !== 0) return;
-            if (state.activeFluo || state.activeStamp) return;
+            if (state.activeFluo || state.activeStamp || state.activeErase) return;
             const hit = tpMatHitFromEvent(e);
             if (!hit) {
               last.t = 0;
@@ -25115,6 +25484,23 @@
           e.stopPropagation();
           return;
         }
+        if (state.activeErase) {
+          if (
+            e.target.closest(
+              ".row-handle, .row-resizer, .table-frame-h, .row-del, .col-resizer, .col-del, .block-move, [data-move-block]",
+            )
+          )
+            return;
+          const hit = fluoHit(e);
+          if (!hit) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          pushHist();
+          eraseCellAll(hit.list, hit.ri, hit.ci);
+          renderPreview();
+          return;
+        }
         if (e.target.closest(".block-move, [data-move-block]")) return;
         if (
           e.target.closest(
@@ -25251,6 +25637,7 @@
       });
 
       $("sheets").addEventListener("dblclick", (e) => {
+        if (state.activeErase) return;
         if (state.activeFluo) {
           if (
             e.target.closest(
@@ -26869,6 +27256,7 @@
         }
       });
       $("sheets").addEventListener("dblclick", (e) => {
+        if (state.activeErase) return;
         const themeCell = e.target.closest('td[data-tp-field="theme"]');
         if (themeCell) {
           const block = themeCell.closest(".list-block[data-lid]");
@@ -26912,6 +27300,7 @@
         "pointerdown",
         (e) => {
           if (e.button != null && e.button !== 0) return;
+          if (state.activeErase) return;
           const fieldHost =
             e.target && e.target.nodeType === 1
               ? e.target
