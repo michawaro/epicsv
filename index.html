@@ -22566,22 +22566,28 @@
       }
 
       function groupsExtractData(list) {
+        // Chaque élève garde son nom et sa valeur de critère séparément :
+        // le format d'affichage (avec ou sans le critère) ne doit jamais
+        // influencer le tirage des groupes, seulement leur rendu.
         const getter = groupsNameGetter($("groupsNameCol").value);
         const critVal = $("groupsCriterion").value;
         const critIdx = critVal === "none" ? -1 : Number(critVal);
-        const showCrit = critIdx >= 0 && $("groupsShowCriterion").checked;
-        const names = [];
-        const values = critIdx >= 0 ? [] : null;
+        const items = [];
         (list.rows || []).forEach((row, ri) => {
           if (list.hidden && list.hidden[ri]) return;
           const name = getter(row);
           if (!name) return;
-          const val =
+          const value =
             critIdx >= 0 ? String((row && row[critIdx]) || "").trim() || "—" : null;
-          names.push(showCrit ? name + " - " + val : name);
-          if (values) values.push(val);
+          items.push({ name: name, value: value });
         });
-        return { names, values };
+        return { items: items, hasCriterion: critIdx >= 0 };
+      }
+
+      function groupsDisplayName(item) {
+        if ($("groupsShowCriterion").checked && item.value != null)
+          return item.name + " - " + item.value;
+        return item.name;
       }
 
       function shuffleArr(arr) {
@@ -22595,23 +22601,31 @@
         return a;
       }
 
-      function generateGroups(names, size, mode, criterionValues) {
-        const n = names.length;
+      function generateGroups(items, size, mode, hasCriterion) {
+        const n = items.length;
         if (!n) return [];
         const k = Math.max(1, Math.ceil(n / Math.max(1, size)));
         const groups = Array.from({ length: k }, () => []);
-        if (!criterionValues) {
-          shuffleArr(names).forEach((name, idx) => groups[idx % k].push(name));
+        if (!hasCriterion) {
+          shuffleArr(items).forEach((item, idx) => groups[idx % k].push(item));
           return groups;
         }
         const buckets = new Map();
-        names.forEach((name, idx) => {
-          const v = criterionValues[idx] || "";
+        items.forEach((item) => {
+          const v = item.value || "";
           if (!buckets.has(v)) buckets.set(v, []);
-          buckets.get(v).push(name);
+          buckets.get(v).push(item);
         });
-        let bucketList = shuffleArr([...buckets.values()].map((b) => shuffleArr(b)));
         if (mode === "homo") {
+          // L'ordre des groupes de valeurs doit rester stable (du plus
+          // grand au plus petit) d'une régénération à l'autre : seul
+          // l'intérieur de chaque valeur est mélangé. Si l'ordre des
+          // valeurs changeait aussi à chaque clic sur "régénérer", le
+          // nombre de groupes à cheval sur deux valeurs (donc moins
+          // homogènes) variait au hasard au lieu de rester minimal.
+          const bucketList = [...buckets.values()]
+            .map((b) => shuffleArr(b))
+            .sort((a, b) => b.length - a.length);
           // Découper en tranches de tailles équilibrées (écart max 1 élève)
           // plutôt qu'en tranches fixes de `size`, pour éviter un dernier
           // groupe anormalement petit (ex. 10 élèves par 4 -> 3+3+4, pas 4+4+2).
@@ -22625,6 +22639,7 @@
           }
           return groups;
         }
+        const bucketList = shuffleArr([...buckets.values()].map((b) => shuffleArr(b)));
         let gi = 0;
         const remaining = bucketList.map((b) => b.slice());
         while (remaining.some((b) => b.length)) {
@@ -22646,7 +22661,9 @@
         }
         host.innerHTML = groups
           .map((g, i) => {
-            const items = g.map((name) => "<li>" + escapeHtml(name) + "</li>").join("");
+            const items = g
+              .map((item) => "<li>" + escapeHtml(groupsDisplayName(item)) + "</li>")
+              .join("");
             return (
               '<div class="groups-preview-col"><h4>Groupe ' +
               (i + 1) +
@@ -22666,28 +22683,38 @@
         const size = Math.max(2, Number($("groupsSize").value) || 4);
         const modeInput = document.querySelector('input[name="groupsMode"]:checked');
         const mode = modeInput ? modeInput.value : "hetero";
-        const { names, values } = groupsExtractData(list);
-        const k = names.length ? Math.max(1, Math.ceil(names.length / size)) : 0;
-        $("groupsCountLabel").textContent = names.length
+        const { items, hasCriterion } = groupsExtractData(list);
+        const k = items.length ? Math.max(1, Math.ceil(items.length / size)) : 0;
+        $("groupsCountLabel").textContent = items.length
           ? "→ " +
             k +
             (k > 1 ? " groupes" : " groupe") +
             " (" +
-            names.length +
-            (names.length > 1 ? " élèves)" : " élève)")
+            items.length +
+            (items.length > 1 ? " élèves)" : " élève)")
           : "Aucun élève détecté dans la colonne choisie.";
         const modeSeg = $("groupsModeSeg");
-        const disableMode = !values;
+        const disableMode = !hasCriterion;
         modeSeg.classList.toggle("is-disabled", disableMode);
         modeSeg.querySelectorAll("input").forEach((el) => {
           el.disabled = disableMode;
         });
         $("groupsShowCriterionLabel").classList.toggle("is-disabled", disableMode);
         $("groupsShowCriterion").disabled = disableMode;
-        const groups = names.length ? generateGroups(names, size, mode, values) : [];
+        const groups = items.length
+          ? generateGroups(items, size, mode, hasCriterion)
+          : [];
         groupsLast = { groups: groups, list: list };
         groupsRenderPreview(groups);
         $("groupsOk").disabled = !groups.length;
+      }
+
+      function groupsRerenderPreview() {
+        // Le format d'affichage (case "afficher le critère") ne doit
+        // jamais relancer un tirage : on redessine juste la même
+        // répartition déjà calculée.
+        if (!groupsLast) return;
+        groupsRenderPreview(groupsLast.groups);
       }
 
       function openGroupsModal() {
@@ -22754,7 +22781,7 @@
 
       async function confirmGroupsModal() {
         if (!groupsLast || !groupsLast.groups.length) return;
-        const groups = groupsLast.groups;
+        const groups = groupsLast.groups.map((g) => g.map(groupsDisplayName));
         const sourceList = groupsLast.list;
         closeGroupsModal();
         await createGroupsList(groups, sourceList);
@@ -28306,7 +28333,7 @@
         groupsRefresh();
       });
       $("groupsCriterion").addEventListener("change", groupsRefresh);
-      $("groupsShowCriterion").addEventListener("change", groupsRefresh);
+      $("groupsShowCriterion").addEventListener("change", groupsRerenderPreview);
       document
         .querySelectorAll('input[name="groupsMode"]')
         .forEach((el) => el.addEventListener("change", groupsRefresh));
